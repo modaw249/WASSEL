@@ -48,13 +48,15 @@ jobs:
               buildTypes { release { signingConfig signingConfigs.release } }
               lint { checkReleaseBuilds false }
           }
+
+          dependencies { implementation 'com.google.zxing:core:3.5.3' }
           END_OF_FILE
           cat > build-app/app/src/main/AndroidManifest.xml <<'END_OF_FILE'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <application android:label="رسّل" android:icon="@drawable/icon" android:supportsRtl="true"
-                  android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
+                  android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true"
                       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
                       <intent-filter>
@@ -77,6 +79,19 @@ jobs:
           import android.net.RouteInfo;
           import android.provider.OpenableColumns;
           import android.widget.Toast;
+          import android.widget.EditText;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.graphics.Bitmap;
+          import android.text.InputType;
+          import com.google.zxing.BarcodeFormat;
+          import com.google.zxing.common.BitMatrix;
+          import com.google.zxing.qrcode.QRCodeWriter;
+          import java.io.BufferedReader;
+          import java.io.InputStreamReader;
+          import java.net.HttpURLConnection;
+          import java.net.URL;
           import java.io.InputStream;
           import java.net.Inet4Address;
           import java.net.InetAddress;
@@ -186,25 +201,74 @@ jobs:
                       toast("ما قدرنا نبدأ الإرسال. اقفل التطبيق وافتحه تاني.");
                       return;
                   }
-                  StringBuilder addresses = new StringBuilder();
+                  showSender(items.size(), code);
+              }
+
+              private String localAddress() {
+                  String other = null;
                   try {
                       for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
                           String name = n.getName();
-                          if (!n.isUp() || !(name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan"))) continue;
+                          if (!n.isUp() || n.isLoopback() || name.startsWith("rmnet") || name.startsWith("ccmni")
+                                  || name.startsWith("tun") || name.startsWith("dummy") || name.startsWith("v4-")) continue;
                           for (InetAddress a : Collections.list(n.getInetAddresses())) {
-                              if (a instanceof Inet4Address) addresses.append("\nhttp://").append(a.getHostAddress()).append(":").append(PORT);
+                              if (!(a instanceof Inet4Address) || !a.isSiteLocalAddress()) continue;
+                              if (name.startsWith("ap") || name.startsWith("swlan") || name.startsWith("softap")) return a.getHostAddress();
+                              other = a.getHostAddress();
                           }
                       }
                   } catch (Exception ignored) { }
+                  return other;
+              }
+
+              private void showSender(int count, String code) {
+                  String ip = localAddress();
+                  LinearLayout box = column();
+                  TextView text = new TextView(this);
+                  text.setTextSize(15);
+                  box.addView(text);
+                  if (ip == null) {
+                      text.setText("شغّل الهوتسبوت، ثم اضغط «تحديث».");
+                  } else {
+                      String url = "http://" + ip + ":" + PORT + "/";
+                      text.setText(count + " ملف جاهز\nالمستلم يتصل بالهوتسبوت، ثم يفتح «استقبال» في رسّل.\nالعنوان: "
+                              + ip + "\n\nبدون التطبيق: يمسح الرمز بالكاميرا.");
+                      Bitmap qr = qr(url + "?k=" + code);
+                      if (qr != null) {
+                          ImageView image = new ImageView(this);
+                          image.setImageBitmap(qr);
+                          box.addView(image);
+                      }
+                  }
+                  android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                  scroll.addView(box);
                   new AlertDialog.Builder(this)
                           .setTitle("الكود: " + code)
-                          .setMessage(items.size() + " ملف جاهز\n\n1. شغّل الهوتسبوت في هاتفك\n2. المستلم يتصل بيه ويقفل بيانات الموبايل\n"
-                                  + "3. يضغط «استقبال بدون نت» ويكتب الكود\n\nلو المستلم ما عنده التطبيق، يكتب العنوان في المتصفح:"
-                                  + (addresses.length() > 0 ? addresses : "\n(شغّل الهوتسبوت ثم أعد الاختيار ليظهر العنوان)")
-                                  + "\n\nخلّي النافذة مفتوحة حتى يكتمل التنزيل.")
+                          .setView(scroll)
                           .setCancelable(false)
                           .setPositiveButton("إيقاف الإرسال", (d, w) -> stopOffline())
+                          .setNeutralButton("تحديث", (d, w) -> showSender(count, code))
                           .show();
+              }
+
+              private Bitmap qr(String text) {
+                  try {
+                      BitMatrix bits = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 500, 500);
+                      Bitmap image = Bitmap.createBitmap(500, 500, Bitmap.Config.RGB_565);
+                      for (int x = 0; x < 500; x++)
+                          for (int y = 0; y < 500; y++) image.setPixel(x, y, bits.get(x, y) ? 0xFF000000 : 0xFFFFFFFF);
+                      return image;
+                  } catch (Exception e) {
+                      return null;
+                  }
+              }
+
+              private LinearLayout column() {
+                  LinearLayout box = new LinearLayout(this);
+                  box.setOrientation(LinearLayout.VERTICAL);
+                  int pad = (int) (20 * getResources().getDisplayMetrics().density);
+                  box.setPadding(pad, pad, pad, 0);
+                  return box;
               }
 
               private LocalServer.Item item(Uri uri) {
@@ -241,159 +305,88 @@ jobs:
               /** المرسل هو «البوابة» في شبكة الهوتسبوت، فنعرف عنوانه تلقائياً */
               private void openSender() {
                   ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                  android.net.Network wifi = null;
+                  String gateway = "";
                   for (android.net.Network network : cm.getAllNetworks()) {
                       NetworkCapabilities caps = cm.getNetworkCapabilities(network);
                       LinkProperties link = cm.getLinkProperties(network);
-                      if (caps == null || link == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                      if (caps == null || link == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                              || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                      wifi = network;
                       for (RouteInfo route : link.getRoutes()) {
-                          InetAddress gateway = route.getGateway();
-                          if (route.isDefaultRoute() && gateway instanceof Inet4Address) {
-                              startActivity(new Intent(Intent.ACTION_VIEW,
-                                      Uri.parse("http://" + gateway.getHostAddress() + ":" + PORT + "/")));
-                              return;
-                          }
+                          InetAddress g = route.getGateway();
+                          if (route.isDefaultRoute() && g instanceof Inet4Address) gateway = g.getHostAddress();
                       }
                   }
-                  toast("اتصل بهوتسبوت المرسل أولاً.");
+                  if (wifi == null) {
+                      toast("شغّل الـWi‑Fi واتصل بهوتسبوت المرسل أولاً.");
+                      return;
+                  }
+                  final android.net.Network net = wifi;
+                  LinearLayout box = column();
+                  EditText code = new EditText(this);
+                  code.setHint("الكود (4 أرقام)");
+                  code.setInputType(InputType.TYPE_CLASS_NUMBER);
+                  EditText address = new EditText(this);
+                  address.setHint("عنوان المرسل");
+                  address.setText(gateway);
+                  box.addView(code);
+                  box.addView(address);
+                  new AlertDialog.Builder(this)
+                          .setTitle("استقبال بدون نت")
+                          .setView(box)
+                          .setPositiveButton("استلام", (d, w) -> download(net, address.getText().toString().trim(), code.getText().toString().trim()))
+                          .setNegativeButton("إلغاء", null)
+                          .show();
               }
 
-              /** يحفظ الملفات المستلمة في Download/Rassel */
-              public class Saver {
-                  private final Map<String, Uri> uris = new HashMap<>();
-                  private final Map<String, OutputStream> streams = new HashMap<>();
-
-                  @JavascriptInterface public void offlineSend() {
-                      runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                              .addCategory(Intent.CATEGORY_OPENABLE)
-                              .setType("*/*")
-                              .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 2));
-                  }
-
-                  @JavascriptInterface public void offlineReceive() {
-                      runOnUiThread(() -> openSender());
-                  }
-
-                  @JavascriptInterface public String begin(String name, String type) {
-                      try {
-                          ContentValues v = new ContentValues();
-                          v.put(MediaStore.Downloads.DISPLAY_NAME, name.replaceAll("[\\\\/:*?\"<>|]", "_"));
-                          v.put(MediaStore.Downloads.MIME_TYPE, type);
-                          v.put(MediaStore.Downloads.RELATIVE_PATH, "Download/Rassel");
-                          v.put(MediaStore.Downloads.IS_PENDING, 1);
-                          Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                          String id = uri.toString();
-                          uris.put(id, uri);
-                          streams.put(id, getContentResolver().openOutputStream(uri));
-                          return id;
-                      } catch (Exception e) { return ""; }
-                  }
-
-                  @JavascriptInterface public boolean chunk(String id, String data) {
-                      try {
-                          streams.get(id).write(Base64.decode(data, Base64.DEFAULT));
-                          return true;
-                      } catch (Exception e) { return false; }
-                  }
-
-                  @JavascriptInterface public boolean end(String id, boolean ok) {
-                      Uri uri = uris.remove(id);
-                      try {
-                          OutputStream out = streams.remove(id);
-                          if (out != null) out.close();
-                          else ok = false;
-                          if (ok) {
-                              ContentValues v = new ContentValues();
-                              v.put(MediaStore.Downloads.IS_PENDING, 0);
-                              getContentResolver().update(uri, v, null, null);
-                              return true;
-                          }
-                      } catch (Exception ignored) { }
-                      if (uri != null) getContentResolver().delete(uri, null, null);
-                      return false;
-                  }
-              }
-          }
-          END_OF_FILE
-          cat > build-app/app/src/main/java/com/nilova/wassel/LocalServer.java <<'END_OF_FILE'
-          package com.nilova.wassel;
-
-          import java.io.*;
-          import java.net.*;
-          import java.util.List;
-
-          /** خادم صغير على الشبكة المحلية، يقدّم الملفات المختارة للمستلم */
-          public class LocalServer {
-              public interface Item {
-                  String name();
-                  String type();
-                  long size();
-                  InputStream open() throws IOException;
+              private HttpURLConnection connect(android.net.Network net, String url) throws IOException {
+                  HttpURLConnection c = (HttpURLConnection) net.openConnection(new URL(url));
+                  c.setConnectTimeout(10000);
+                  c.setReadTimeout(30000);
+                  return c;
               }
 
-              private final ServerSocket socket;
-              private final List<Item> items;
-              private final String code;
-              private int wrong = 0;
-
-              public LocalServer(int port, List<Item> items, String code) throws IOException {
-                  this.items = items;
-                  this.code = code;
-                  socket = new ServerSocket();
-                  socket.setReuseAddress(true);
-                  socket.bind(new InetSocketAddress(port));
+              private void download(android.net.Network net, String ip, String code) {
+                  final boolean[] cancelled = {false};
+                  AlertDialog progress = new AlertDialog.Builder(this)
+                          .setTitle("جاري الاستلام")
+                          .setMessage("جاري الاتصال…")
+                          .setCancelable(false)
+                          .setNegativeButton("إلغاء", (d, w) -> cancelled[0] = true)
+                          .show();
                   new Thread(() -> {
-                      while (!socket.isClosed()) {
-                          try {
-                              Socket client = socket.accept();
-                              new Thread(() -> serve(client)).start();
-                          } catch (IOException ignored) { }
+                      String result;
+                      try {
+                          String base = "http://" + ip + ":" + PORT;
+                          List<String[]> files = new ArrayList<>();
+                          try (BufferedReader in = new BufferedReader(new InputStreamReader(connect(net, base + "/list?k=" + code).getInputStream(), "UTF-8"))) {
+                              if (!"RASSEL".equals(in.readLine())) throw new IllegalStateException("code");
+                              String line;
+                              while ((line = in.readLine()) != null) files.add(line.split("\t", 3));
+                          }
+                          for (int i = 0; i < files.size() && !cancelled[0]; i++) {
+                              String[] f = files.get(i);
+                              save(connect(net, base + "/f/" + i + "?k=" + code), f[2], f[1], Long.parseLong(f[0]),
+                                      (i + 1) + " من " + files.size() + "\n" + f[2], progress, cancelled);
+                          }
+                          result = cancelled[0] ? "تم الإلغاء." : "تم الاستلام ✓\nالملفات في Download/Rassel";
+                      } catch (IllegalStateException e) {
+                          result = "الكود غير صحيح.";
+                      } catch (Exception e) {
+                          result = "فشل الاستلام.\nتأكد إنك متصل بهوتسبوت المرسل، واقفل الـVPN.\n" + e.getClass().getSimpleName() + ": " + e.getMessage();
                       }
+                      final String message = result;
+                      runOnUiThread(() -> {
+                          if (isFinishing() || isDestroyed()) return;
+                          progress.dismiss();
+                          new AlertDialog.Builder(this).setMessage(message).setPositiveButton("تمام", null).show();
+                      });
                   }).start();
               }
 
-              public void stop() {
-                  try { socket.close(); } catch (IOException ignored) { }
-              }
-
-              private void serve(Socket client) {
-                  try (Socket c = client) {
-                      c.setSoTimeout(30000);
-                      BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
-                      String line = in.readLine();
-                      if (line == null) return;
-                      String[] parts = line.split(" ");
-                      String header;
-                      while ((header = in.readLine()) != null && !header.isEmpty()) { }
-                      if (parts.length < 2 || !parts[0].equals("GET")) return;
-                      String target = parts[1];
-                      int q = target.indexOf('?');
-                      String path = q < 0 ? target : target.substring(0, q);
-                      String query = q < 0 ? "" : target.substring(q + 1);
-                      OutputStream out = new BufferedOutputStream(c.getOutputStream());
-
-                      boolean allowed;
-                      synchronized (this) {
-                          allowed = wrong < 30 && query.equals("k=" + code);
-                          if (!allowed && query.startsWith("k=")) wrong++;
-                      }
-                      if (!allowed) {
-                          page(out, "<h2>اكتب الكود الظاهر عند المرسل</h2><form><input name=k inputmode=numeric maxlength=4>"
-                                  + "<button>دخول</button></form>");
-                          return;
-                      }
-                      if (path.startsWith("/f/")) {
-                          send(out, items.get(Integer.parseInt(path.substring(3))));
-                          return;
-                      }
-                      StringBuilder body = new StringBuilder("<h2>اضغط على الملف لتنزيله</h2>");
-                      for (int i = 0; i < items.size(); i++) {
-                          Item item = items.get(i);
-                          body.append("<a href=\"/f/").append(i).append("?k=").append(code).append("\">")
-                                  .append(escape(item.name())).append("<small>").append(size(item.size())).append("</small></a>");
-                      }
-                      page(out, body.toString());
-                  } catch (Exception ignored) { }
-              }
-
-              private void send(OutputStream out, Item item) throws IOException {
-                  String na
+              private void save(HttpURLConnection c, String name, String type, long size, String label,
+                                AlertDialog progress, boolean[] cancelled) throws IOException {
+                  ContentValues v = new ContentValues();
+                  v.put(MediaStore.Downloads.DISPLAY_NAME, name.replaceAll("[\\\\/:*?\"<>|]", "_"));
+              
