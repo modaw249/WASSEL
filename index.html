@@ -67,6 +67,17 @@ header img{width:56px;height:56px;flex:none}
 .tile:active{transform:scale(.98)}
 ol{margin:0;padding-inline-start:20px;color:var(--muted);font-size:14px;line-height:2}
 .splashname{font-size:30px;font-weight:850}.splashname span{color:var(--accent)}
+
+main{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+footer{margin-top:auto;padding-top:24px;text-align:center}footer p{margin:0;font-size:12px;line-height:1.8;color:#8794b3}footer .credit{margin-top:8px;font-size:11px}
+body.app header{flex-direction:column;text-align:center;gap:10px;margin:4vh 0 4vh}body.app header img{width:104px;height:104px;filter:drop-shadow(0 12px 28px #2fd0f240)}
+body.app header .brand{font-size:30px}
+body.app .tile{min-height:128px;padding:22px 20px;margin-bottom:16px;border-radius:28px;font-size:28px;box-shadow:0 14px 34px #0005}
+.tile.send{box-shadow:0 14px 34px #ff4f8740!important}
+.tile b{width:68px;height:68px;border-radius:22px}.tile svg{width:34px;height:34px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tile:not(.send){background:linear-gradient(145deg,#1f2c4f,#17213a)}
+.note{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:var(--muted);margin:6px 0}.note i{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.tabs{display:none}
 </style>
 </head>
 <body>
@@ -80,14 +91,13 @@ ol{margin:0;padding-inline-start:20px;color:var(--muted);font-size:14px;line-hei
     <button id="modeOff" aria-pressed="true">بدون نت</button>
     <button id="modeOn" aria-pressed="false">عبر الإنترنت</button>
   </div>
-  <div id="offline" hidden>
-    <button class="tile send" id="offSend"><b>↑</b><span>إرسال<small>اختار الملفات وشاركها</small></span></button>
-    <button class="tile" id="offRecv"><b>↓</b><span>استقبال<small>صوّر رمز المرسل</small></span></button>
-    <div class="card"><h2>الخطوات</h2>
-      <ol><li>المرسل يضغط «إرسال» ويختار الملفات.</li><li>المستلم يضغط «استقبال» ويصوّر الرمز.</li><li>وافقوا على الأذونات لما تظهر.</li></ol>
-    </div>
+  <div id="offline">
+    <button class="tile send" id="offSend"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg></b><span>رسّل<small>اختار الملفات واعرض الرمز</small></span></button>
+    <button class="tile" id="offRecv"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M12 7v9m-4-4 4 4 4-4"/></svg></b><span>إستقبل<small>صوّر رمز المرسل</small></span></button>
+    <p class="note"><i></i>بدون إنترنت، مباشرة بين الهاتفين</p>
   </div>
-  <div id="online">
+  <div id="online" hidden>
+  <button class="btn alt" id="backBtn" style="margin:0 0 12px">→ الرئيسية</button>
   <div class="tabs" role="tablist">
     <button role="tab" id="tabSend" aria-selected="true">↑ إرسال</button>
     <button role="tab" id="tabRecv" aria-selected="false">↓ استقبال</button>
@@ -132,8 +142,10 @@ ol{margin:0;padding-inline-start:20px;color:var(--muted);font-size:14px;line-hei
 </section>
 
 <div id="status" role="status" hidden></div>
-<p class="muted" style="text-align:center;margin-top:20px">خلّوا الصفحة مفتوحة في الجهازين أثناء النقل. نفس شبكة الـWi‑Fi بتدي أسرع نتيجة.</p>
-<p class="credit">Nilova Studios Sudan</p>
+<footer>
+  <p id="hint">خلّوا الصفحة مفتوحة في الجهازين أثناء النقل. نفس شبكة الـWi‑Fi بتدي أسرع نتيجة.</p>
+  <p class="credit">Nilova Studios Sudan</p>
+</footer>
 </main>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
@@ -328,11 +340,17 @@ $('codeIn').oninput=()=>{const v=$('codeIn').value.replace(/[٠-٩]/g,d=>d.charC
 $('codeIn').onkeydown=e=>{if(e.key==='Enter')$('joinBtn').click()};
 for(const ev of ['dragenter','dragover','dragleave','drop'])$('pickBtn').addEventListener(ev,e=>{e.preventDefault();$('pickBtn').classList.toggle('over',ev==='dragenter'||ev==='dragover');if(ev==='drop')addFiles(e.dataTransfer.files)});
 
-const hash=location.hash.slice(1);
-if(/^\d{6}$/.test(hash)){$('codeIn').value=hash;history.replaceState(null,'',location.pathname+location.search);tab(true);$('joinBtn').click()}
 cleanOld();render();
 function mode(off){$('offline').hidden=!off;$('online').hidden=off;$('modeOff').setAttribute('aria-pressed',off);$('modeOn').setAttribute('aria-pressed',!off);say('')}
-if(window.Android&&Android.offlineSend){$('modes').hidden=false;mode(true);$('modeOff').onclick=()=>mode(true);$('modeOn').onclick=()=>mode(false);$('offSend').onclick=()=>Android.offlineSend();$('offRecv').onclick=()=>Android.offlineReceive()}
+const inApp=!!(window.Android&&Android.offlineSend);
+function home(){$('offline').hidden=false;$('online').hidden=true;document.body.classList.add('app');say('')}
+function open_(recv){$('offline').hidden=true;$('online').hidden=false;document.body.classList.remove('app');tab(recv)}
+$('backBtn').onclick=home;
+if(inApp){$('hint').textContent='خلّوا التطبيق مفتوح في الجهازين أثناء النقل.';$('offSend').onclick=()=>Android.offlineSend();$('offRecv').onclick=()=>Android.offlineReceive()}
+else{$('offSend').onclick=()=>open_(false);$('offRecv').onclick=()=>open_(true);document.querySelector('#offSend small').textContent='اختار الملفات وشارك الكود';document.querySelector('#offRecv small').textContent='اكتب كود المرسل';document.querySelector('.note').lastChild.textContent='مباشرة من جهاز لجهاز'}
+home();
+const hash=location.hash.slice(1);
+if(/^\d{6}$/.test(hash)){$('codeIn').value=hash;history.replaceState(null,'',location.pathname+location.search);open_(true);$('joinBtn').click()}
 if(!window.Android&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 let installEvent=null;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;$('installBtn').hidden=false});
