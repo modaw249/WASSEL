@@ -69,6 +69,18 @@ jobs:
           package com.nilova.wassel;
 
           import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.database.Cursor;
+          import android.net.ConnectivityManager;
+          import android.net.LinkProperties;
+          import android.net.NetworkCapabilities;
+          import android.net.RouteInfo;
+          import android.provider.OpenableColumns;
+          import android.widget.Toast;
+          import java.io.InputStream;
+          import java.net.Inet4Address;
+          import java.net.InetAddress;
+          import java.net.NetworkInterface;
           import android.content.ContentValues;
           import android.content.Intent;
           import android.net.Uri;
@@ -79,6 +91,9 @@ jobs:
           import android.webkit.*;
           import java.io.IOException;
           import java.io.OutputStream;
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.List;
           import java.util.HashMap;
           import java.util.Map;
 
@@ -86,6 +101,8 @@ jobs:
               private static final String HOST = "appassets.androidplatform.net";
               private WebView web;
               private ValueCallback<Uri[]> picker;
+              private LocalServer server;
+              private static final int PORT = 8988;
 
               @Override protected void onCreate(Bundle state) {
                   super.onCreate(state);
@@ -127,6 +144,10 @@ jobs:
               }
 
               @Override protected void onActivityResult(int request, int result, Intent data) {
+                  if (request == 2) {
+                      if (result == RESULT_OK && data != null) startOffline(data);
+                      return;
+                  }
                   if (request != 1 || picker == null) return;
                   Uri[] uris = null;
                   if (result == RESULT_OK && data != null) {
@@ -142,14 +163,115 @@ jobs:
               }
 
               @Override protected void onDestroy() {
+                  stopOffline();
                   web.destroy();
                   super.onDestroy();
+              }
+
+              private void startOffline(Intent data) {
+                  List<Uri> chosen = new ArrayList<>();
+                  if (data.getClipData() != null) {
+                      for (int i = 0; i < data.getClipData().getItemCount(); i++) chosen.add(data.getClipData().getItemAt(i).getUri());
+                  } else if (data.getData() != null) {
+                      chosen.add(data.getData());
+                  }
+                  if (chosen.isEmpty()) return;
+                  List<LocalServer.Item> items = new ArrayList<>();
+                  for (Uri uri : chosen) items.add(item(uri));
+                  String code = String.valueOf(1000 + new java.security.SecureRandom().nextInt(9000));
+                  try {
+                      stopOffline();
+                      server = new LocalServer(PORT, items, code);
+                  } catch (IOException e) {
+                      toast("ما قدرنا نبدأ الإرسال. اقفل التطبيق وافتحه تاني.");
+                      return;
+                  }
+                  StringBuilder addresses = new StringBuilder();
+                  try {
+                      for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                          String name = n.getName();
+                          if (!n.isUp() || !(name.startsWith("wlan") || name.startsWith("ap") || name.startsWith("swlan"))) continue;
+                          for (InetAddress a : Collections.list(n.getInetAddresses())) {
+                              if (a instanceof Inet4Address) addresses.append("\nhttp://").append(a.getHostAddress()).append(":").append(PORT);
+                          }
+                      }
+                  } catch (Exception ignored) { }
+                  new AlertDialog.Builder(this)
+                          .setTitle("الكود: " + code)
+                          .setMessage(items.size() + " ملف جاهز\n\n1. شغّل الهوتسبوت في هاتفك\n2. المستلم يتصل بيه ويقفل بيانات الموبايل\n"
+                                  + "3. يضغط «استقبال بدون نت» ويكتب الكود\n\nلو المستلم ما عنده التطبيق، يكتب العنوان في المتصفح:"
+                                  + (addresses.length() > 0 ? addresses : "\n(شغّل الهوتسبوت ثم أعد الاختيار ليظهر العنوان)")
+                                  + "\n\nخلّي النافذة مفتوحة حتى يكتمل التنزيل.")
+                          .setCancelable(false)
+                          .setPositiveButton("إيقاف الإرسال", (d, w) -> stopOffline())
+                          .show();
+              }
+
+              private LocalServer.Item item(Uri uri) {
+                  String found = "file";
+                  long length = -1;
+                  try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+                      if (c != null && c.moveToFirst()) {
+                          int n = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                          int z = c.getColumnIndex(OpenableColumns.SIZE);
+                          if (n >= 0 && !c.isNull(n)) found = c.getString(n);
+                          if (z >= 0 && !c.isNull(z)) length = c.getLong(z);
+                      }
+                  }
+                  final String name = found;
+                  final long size = length;
+                  final String type = getContentResolver().getType(uri);
+                  return new LocalServer.Item() {
+                      public String name() { return name; }
+                      public String type() { return type; }
+                      public long size() { return size; }
+                      public InputStream open() throws IOException { return getContentResolver().openInputStream(uri); }
+                  };
+              }
+
+              private void stopOffline() {
+                  if (server != null) server.stop();
+                  server = null;
+              }
+
+              private void toast(String text) {
+                  Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+              }
+
+              /** المرسل هو «البوابة» في شبكة الهوتسبوت، فنعرف عنوانه تلقائياً */
+              private void openSender() {
+                  ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+                  for (android.net.Network network : cm.getAllNetworks()) {
+                      NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                      LinkProperties link = cm.getLinkProperties(network);
+                      if (caps == null || link == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
+                      for (RouteInfo route : link.getRoutes()) {
+                          InetAddress gateway = route.getGateway();
+                          if (route.isDefaultRoute() && gateway instanceof Inet4Address) {
+                              startActivity(new Intent(Intent.ACTION_VIEW,
+                                      Uri.parse("http://" + gateway.getHostAddress() + ":" + PORT + "/")));
+                              return;
+                          }
+                      }
+                  }
+                  toast("اتصل بهوتسبوت المرسل أولاً.");
               }
 
               /** يحفظ الملفات المستلمة في Download/Wassel */
               public class Saver {
                   private final Map<String, Uri> uris = new HashMap<>();
                   private final Map<String, OutputStream> streams = new HashMap<>();
+
+                  @JavascriptInterface public void offlineSend() {
+                      runOnUiThread(() -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                              .addCategory(Intent.CATEGORY_OPENABLE)
+                              .setType("*/*")
+                              .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), 2));
+                  }
+
+                  @JavascriptInterface public void offlineReceive() {
+                      runOnUiThread(() -> openSender());
+                  }
 
                   @JavascriptInterface public String begin(String name, String type) {
                       try {
@@ -192,28 +314,86 @@ jobs:
               }
           }
           END_OF_FILE
-          cp icon-512.png $M/res/drawable-nodpi/icon.png
-          cp index.html $M/assets/
-          cd $M/assets
-          curl -fsSLO https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js
-          curl -fsSLO https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js
-          sed -i -E 's#https://cdnjs.cloudflare.com/ajax/libs/[a-z]+/[0-9.]+/##' index.html
-      - name: Check signing key
-        env:
-          KEY: ${{ secrets.KEYSTORE_B64 }}
-          PASS: ${{ secrets.KEYSTORE_PASSWORD }}
-        run: |
-          B64=$(printf %s "$KEY" | tr -d '[:space:]')
-          PW=$(printf %s "$PASS" | tr -d '[:space:]')
-          [ -n "$B64" ] || { echo "::error::KEYSTORE_B64 غير موجود في Secrets"; exit 1; }
-          [ -n "$PW" ] || { echo "::error::KEYSTORE_PASSWORD غير موجود في Secrets"; exit 1; }
-          printf %s "$B64" | base64 -d > build-app/app/release.p12 || { echo "::error::KEYSTORE_B64 منسوخ ناقص أو غلط"; exit 1; }
-          keytool -list -keystore build-app/app/release.p12 -storetype PKCS12 -storepass "$PW" -alias wassel || { echo "::error::المفتاح أو كلمة السر غير صحيحين"; exit 1; }
-          echo "KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
-      - name: Build
-        run: gradle -p build-app assembleRelease
-      - uses: actions/upload-artifact@v4
-        with:
-          name: wassel-apk
-          path: build-app/app/build/outputs/apk/release/app-release.apk
-          
+          cat > build-app/app/src/main/java/com/nilova/wassel/LocalServer.java <<'END_OF_FILE'
+          package com.nilova.wassel;
+
+          import java.io.*;
+          import java.net.*;
+          import java.util.List;
+
+          /** خادم صغير على الشبكة المحلية، يقدّم الملفات المختارة للمستلم */
+          public class LocalServer {
+              public interface Item {
+                  String name();
+                  String type();
+                  long size();
+                  InputStream open() throws IOException;
+              }
+
+              private final ServerSocket socket;
+              private final List<Item> items;
+              private final String code;
+              private int wrong = 0;
+
+              public LocalServer(int port, List<Item> items, String code) throws IOException {
+                  this.items = items;
+                  this.code = code;
+                  socket = new ServerSocket();
+                  socket.setReuseAddress(true);
+                  socket.bind(new InetSocketAddress(port));
+                  new Thread(() -> {
+                      while (!socket.isClosed()) {
+                          try {
+                              Socket client = socket.accept();
+                              new Thread(() -> serve(client)).start();
+                          } catch (IOException ignored) { }
+                      }
+                  }).start();
+              }
+
+              public void stop() {
+                  try { socket.close(); } catch (IOException ignored) { }
+              }
+
+              private void serve(Socket client) {
+                  try (Socket c = client) {
+                      c.setSoTimeout(30000);
+                      BufferedReader in = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+                      String line = in.readLine();
+                      if (line == null) return;
+                      String[] parts = line.split(" ");
+                      String header;
+                      while ((header = in.readLine()) != null && !header.isEmpty()) { }
+                      if (parts.length < 2 || !parts[0].equals("GET")) return;
+                      String target = parts[1];
+                      int q = target.indexOf('?');
+                      String path = q < 0 ? target : target.substring(0, q);
+                      String query = q < 0 ? "" : target.substring(q + 1);
+                      OutputStream out = new BufferedOutputStream(c.getOutputStream());
+
+                      boolean allowed;
+                      synchronized (this) {
+                          allowed = wrong < 30 && query.equals("k=" + code);
+                          if (!allowed && query.startsWith("k=")) wrong++;
+                      }
+                      if (!allowed) {
+                          page(out, "<h2>اكتب الكود الظاهر عند المرسل</h2><form><input name=k inputmode=numeric maxlength=4>"
+                                  + "<button>دخول</button></form>");
+                          return;
+                      }
+                      if (path.startsWith("/f/")) {
+                          send(out, items.get(Integer.parseInt(path.substring(3))));
+                          return;
+                      }
+                      StringBuilder body = new StringBuilder("<h2>اضغط على الملف لتنزيله</h2>");
+                      for (int i = 0; i < items.size(); i++) {
+                          Item item = items.get(i);
+                          body.append("<a href=\"/f/").append(i).append("?k=").append(code).append("\">")
+                                  .append(escape(item.name())).append("<small>").append(size(item.size())).append("</small></a>");
+                      }
+                      page(out, body.toString());
+                  } catch (Exception ignored) { }
+              }
+
+              private void send(OutputStream out, Item item) throws IOException {
+                  String na
