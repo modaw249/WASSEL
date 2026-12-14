@@ -53,7 +53,7 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-              <application android:label="وصّل" android:icon="@drawable/icon" android:supportsRtl="true"
+              <application android:label="رسّل" android:icon="@drawable/icon" android:supportsRtl="true"
                   android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true"
                       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode">
@@ -257,7 +257,7 @@ jobs:
                   toast("اتصل بهوتسبوت المرسل أولاً.");
               }
 
-              /** يحفظ الملفات المستلمة في Download/Wassel */
+              /** يحفظ الملفات المستلمة في Download/Rassel */
               public class Saver {
                   private final Map<String, Uri> uris = new HashMap<>();
                   private final Map<String, OutputStream> streams = new HashMap<>();
@@ -278,7 +278,7 @@ jobs:
                           ContentValues v = new ContentValues();
                           v.put(MediaStore.Downloads.DISPLAY_NAME, name.replaceAll("[\\\\/:*?\"<>|]", "_"));
                           v.put(MediaStore.Downloads.MIME_TYPE, type);
-                          v.put(MediaStore.Downloads.RELATIVE_PATH, "Download/Wassel");
+                          v.put(MediaStore.Downloads.RELATIVE_PATH, "Download/Rassel");
                           v.put(MediaStore.Downloads.IS_PENDING, 1);
                           Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
                           String id = uri.toString();
