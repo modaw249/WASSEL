@@ -50,6 +50,12 @@ header img{width:56px;height:56px;flex:none}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @keyframes bye{to{opacity:0;visibility:hidden}}
 @media(prefers-reduced-motion:reduce){#splash{animation-delay:.6s}#splash *{animation:none!important}}
+
+.card,.file,#invite,#offer,#progress{animation:rise .28s ease both}
+.btn,.tabs button,.drop,.mini{transition:transform .12s,filter .15s,background .2s}
+.btn:hover:not(:disabled),.mini:hover{filter:brightness(1.1)}
+#list,#offerList,#received{max-height:42vh;overflow-y:auto}
+@media(prefers-reduced-motion:reduce){.card,.file,#invite,#offer,#progress{animation:none}}
 </style>
 </head>
 <body>
@@ -110,8 +116,9 @@ header img{width:56px;height:56px;flex:none}
 <script>
 const $=id=>document.getElementById(id);
 $('splash').addEventListener('animationend',e=>{if(e.animationName==='bye')$('splash').remove()});
-const PREFIX='wassel-v2-',HIGH=8*1048576,LOW=1048576;
-let files=[],peer=null,conn=null,session=0,lock=null,finished=false;
+const PREFIX='wassel-v3-',HIGH=8*1048576,LOW=1048576;
+const WINDOW=32*1048576;
+let acked=0,openId=null,files=[],peer=null,conn=null,session=0,lock=null,finished=false;
 
 function fmt(n){const u=['بايت','ك.ب','م.ب','ج.ب'];let i=0;while(n>=1024&&i<3){n/=1024;i++}return (i?n.toFixed(1):n)+' '+u[i]}
 function say(s){$('status').textContent=s;$('status').hidden=!s}
@@ -136,6 +143,7 @@ addEventListener('beforeunload',e=>{if(conn&&!finished)e.preventDefault()});
 
 function reset(msg=''){
   session++;finished=false;
+  if(openId){Android.end(openId,false);openId=null}
   try{peer&&peer.destroy()}catch{}
   peer=conn=null;try{lock&&lock.release()}catch{}
   $('session').hidden=true;$('home').hidden=false;$('received').replaceChildren();$('qr').replaceChildren();
@@ -171,9 +179,9 @@ $('sendBtn').onclick=()=>{
     if(my!==session)return;
     $('code').textContent=code;
     const url=location.href.split('#')[0]+'#'+code;
-    $('linkBtn').hidden=!location.protocol.startsWith('http');
+    $('linkBtn').hidden=!location.protocol.startsWith('http')&&!window.Android;
     $('linkBtn').onclick=()=>navigator.clipboard.writeText(url).then(()=>say('اتنسخ الرابط.'),()=>say(url));
-    if(window.QRCode&&location.protocol.startsWith('http'))new QRCode($('qr'),{text:url,width:168,height:168});
+    if(window.QRCode&&location.protocol.startsWith('http')&&!window.Android)new QRCode($('qr'),{text:url,width:168,height:168});
   });
   peer.on('error',e=>{if(my===session){if(e.type==='unavailable-id'){reset();$('sendBtn').click()}else fail(errorText(e))}});
   peer.on('connection',c=>{
@@ -181,6 +189,7 @@ $('sendBtn').onclick=()=>{
     conn=c;
     c.on('open',()=>{c.send(JSON.stringify({t:'offer',files:files.map(f=>({name:f.name,size:f.size,type:f.type}))}));show('progress');$('ptitle').textContent='في انتظار موافقة المستلم'});
     c.on('data',d=>{if(my!==session||typeof d!=='string')return;const m=JSON.parse(d);
+      if(m.t==='ack')acked=m.n;
       if(m.t==='accept')stream(c,my).catch(()=>fail('حصل خطأ أثناء الإرسال.'));
       if(m.t==='got'){$('ptitle').textContent='تم الإرسال ✓';$('fill').style.width='100%';$('pct').textContent='100%';$('eta').textContent='';end('كل الملفات وصلت.')}
     });
@@ -192,7 +201,7 @@ async function stream(c,my){
   keepAwake();
   const dc=c.dataChannel,size=Math.min(c.peerConnection?.sctp?.maxMessageSize||65536,262144);
   const total=files.reduce((a,f)=>a+f.size,0),tick=meter('جاري الإرسال',total);
-  dc.bufferedAmountLowThreshold=LOW;let sent=0;
+  dc.bufferedAmountLowThreshold=LOW;let sent=0;acked=0;
   const drain=()=>new Promise(res=>{const done=()=>{clearInterval(t);dc.removeEventListener('bufferedamountlow',done);res()};const t=setInterval(()=>{if(dc.bufferedAmount<=LOW||dc.readyState!=='open')done()},100);dc.addEventListener('bufferedamountlow',done)});
   for(const f of files){
     c.send(JSON.stringify({t:'file'}));
@@ -202,9 +211,10 @@ async function stream(c,my){
       for(let p=0;p<block.byteLength;p+=size){
         if(my!==session)return;
         if(dc.bufferedAmount>HIGH)await drain();
+        while(sent-acked>WINDOW&&my===session){tick(acked,f.name);await new Promise(r=>setTimeout(r,15))}
         if(my!==session)return;
         const part=block.slice(p,p+size);c.send(part);sent+=part.byteLength;
-        tick(Math.max(0,sent-dc.bufferedAmount),f.name);
+        tick(acked,f.name);
       }
     }
     c.send(JSON.stringify({t:'end'}));
@@ -212,7 +222,14 @@ async function stream(c,my){
 }
 
 /* ---------- الاستقبال ---------- */
+const toBase64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result.slice(r.result.indexOf(',')+1));r.onerror=rej;r.readAsDataURL(b)});
 async function makeSink(meta){
+  if(window.Android){
+    const id=openId=Android.begin(meta.name,meta.type||'application/octet-stream');
+    if(!id)throw Error('storage');
+    return {write:async b=>{for(let o=0;o<b.size;o+=524288){const data=await toBase64(b.slice(o,o+524288));if(openId!==id||!Android.chunk(id,data))throw Error('storage')}},
+      close:async()=>{openId=null;if(!Android.end(id,true))throw Error('storage');return null}};
+  }
   // الملفات بتتكتب في تخزين المتصفح لو متاح، عشان الكبيرة ما تملأ الذاكرة
   try{
     const root=await navigator.storage.getDirectory();
@@ -244,25 +261,27 @@ $('joinBtn').onclick=()=>{
     if(my!==session)return;
     const c=conn=peer.connect(PREFIX+code,{reliable:true,serialization:'raw'});
     let list=[],i=0,sink=null,got=0,fileGot=0,total=0,tick,buf=[],bufSize=0,queue=Promise.resolve();
-    const flush=async()=>{if(!bufSize)return;const b=new Blob(buf);buf=[];bufSize=0;await sink.write(b)};
+    const flush=async()=>{if(!bufSize)return;const b=new Blob(buf);buf=[];bufSize=0;await sink.write(b);if(my===session)c.send(JSON.stringify({t:'ack',n:got}))};
     async function handle(d){
       if(my!==session)return;
       if(typeof d!=='string'){
         if(!sink||(fileGot+=d.byteLength)>list[i].size)throw Error('bad data');
-        buf.push(d);bufSize+=d.byteLength;got+=d.byteLength;tick(got,list[i].name);
-        if(bufSize>=2*1048576)await flush();return;
+        buf.push(d);bufSize+=d.byteLength;got+=d.byteLength;tick(got,`${i+1} من ${list.length} • ${list[i].name}`);
+        if(bufSize>=1048576)await flush();return;
       }
       const m=JSON.parse(d);
       if(m.t==='offer'){
         list=m.files;total=list.reduce((a,f)=>a+f.size,0);
-        $('offerList').replaceChildren(...list.map(f=>row(f.name,fmt(f.size))));show('offer');
+        $('offer').querySelector('h2').textContent=`${list.length} ملف وارد (${fmt(total)})`;$('offerList').replaceChildren(...list.map(f=>row(f.name,fmt(f.size))));show('offer');
         $('acceptBtn').onclick=()=>{keepAwake();tick=meter('جاري الاستلام',total);c.send(JSON.stringify({t:'accept'}))};
       }
       if(m.t==='file'){fileGot=0;sink=await makeSink(list[i])}
       if(m.t==='end'){
         if(fileGot!==list[i].size)throw Error('incomplete');
-        await flush();addReceived(await sink.close());sink=null;i++;
-        if(i===list.length){tick(total,'');$('ptitle').textContent='تم الاستلام ✓';c.send(JSON.stringify({t:'got'}));end('اضغط «حفظ» لكل ملف قبل ما تقفل الصفحة.')}
+        await flush();const done=await sink.close();if(done)addReceived(done);else $('received').append(row(list[i].name,fmt(list[i].size)+' • اتحفظ ✓'));sink=null;i++;
+        if(i===list.length){tick(total,'');$('ptitle').textContent='تم الاستلام ✓';c.send(JSON.stringify({t:'got'}));end(window.Android?'كل الملفات اتحفظت في Download/Wassel.':'اضغط «حفظ الكل» قبل ما تقفل الصفحة.');
+          const links=[...$('received').querySelectorAll('a')];
+          if(links.length>1){const b=document.createElement('button');b.className='btn';b.textContent='حفظ الكل';b.onclick=async()=>{for(const l of links){l.click();await new Promise(r=>setTimeout(r,400))}};$('received').prepend(b)}}
       }
     }
     c.on('data',d=>{queue=queue.then(()=>handle(d)).catch(()=>fail('فشل الاستلام. ممكن مساحة التخزين ما كافية.'))});
@@ -272,11 +291,12 @@ $('joinBtn').onclick=()=>{
 
 function tab(recv){$('sendPane').hidden=recv;$('recvPane').hidden=!recv;$('tabSend').setAttribute('aria-selected',!recv);$('tabRecv').setAttribute('aria-selected',recv);say('')}
 $('tabSend').onclick=()=>tab(false);$('tabRecv').onclick=()=>tab(true);
+$('codeIn').oninput=()=>{const v=$('codeIn').value.replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/\D/g,'');$('codeIn').value=v;if(v.length===6){$('codeIn').blur();$('joinBtn').click()}};
 $('codeIn').onkeydown=e=>{if(e.key==='Enter')$('joinBtn').click()};
 for(const ev of ['dragenter','dragover','dragleave','drop'])$('pickBtn').addEventListener(ev,e=>{e.preventDefault();$('pickBtn').classList.toggle('over',ev==='dragenter'||ev==='dragover');if(ev==='drop')addFiles(e.dataTransfer.files)});
 
 const hash=location.hash.slice(1);
-if(/^\d{6}$/.test(hash)){$('codeIn').value=hash;history.replaceState(null,'',location.pathname+location.search);tab(true);say('الكود جاهز، اضغط «استقبال».')}
+if(/^\d{6}$/.test(hash)){$('codeIn').value=hash;history.replaceState(null,'',location.pathname+location.search);tab(true);$('joinBtn').click()}
 cleanOld();render();
 </script>
 </body>
