@@ -49,12 +49,23 @@ jobs:
               lint { checkReleaseBuilds false }
           }
 
-          dependencies { implementation 'com.google.zxing:core:3.5.3' }
+          dependencies {
+              implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+              implementation 'com.google.zxing:core:3.5.3'
+          }
           END_OF_FILE
           cat > build-app/app/src/main/AndroidManifest.xml <<'END_OF_FILE'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+              <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+              <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
+              <uses-feature android:name="android.hardware.camera" android:required="false" />
               <application android:label="رسّل" android:icon="@drawable/icon" android:supportsRtl="true"
                   android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar">
                   <activity android:name=".MainActivity" android:exported="true"
@@ -79,6 +90,17 @@ jobs:
           import android.net.RouteInfo;
           import android.provider.OpenableColumns;
           import android.widget.Toast;
+          import android.content.pm.PackageManager;
+          import android.net.NetworkRequest;
+          import android.net.wifi.SoftApConfiguration;
+          import android.net.wifi.WifiConfiguration;
+          import android.net.wifi.WifiManager;
+          import android.net.wifi.WifiNetworkSpecifier;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import com.google.zxing.integration.android.IntentIntegrator;
+          import com.google.zxing.integration.android.IntentResult;
           import android.widget.EditText;
           import android.widget.ImageView;
           import android.widget.LinearLayout;
@@ -118,6 +140,10 @@ jobs:
               private ValueCallback<Uri[]> picker;
               private LocalServer server;
               private static final int PORT = 8988;
+              private WifiManager.LocalOnlyHotspotReservation hotspot;
+              private String ssid, password;
+              private AlertDialog senderDialog;
+              private Intent pendingFiles;
 
               @Override protected void onCreate(Bundle state) {
                   super.onCreate(state);
@@ -159,8 +185,13 @@ jobs:
               }
 
               @Override protected void onActivityResult(int request, int result, Intent data) {
+                  if (request == IntentIntegrator.REQUEST_CODE) {
+                      IntentResult scan = IntentIntegrator.parseActivityResult(request, result, data);
+                      if (scan == null || scan.getContents() == null || !joinFromQr(scan.getContents())) openSender();
+                      return;
+                  }
                   if (request == 2) {
-                      if (result == RESULT_OK && data != null) startOffline(data);
+                      if (result == RESULT_OK && data != null) askThenStart(data);
                       return;
                   }
                   if (request != 1 || picker == null) return;
@@ -183,6 +214,59 @@ jobs:
                   super.onDestroy();
               }
 
+              private void askThenStart(Intent data) {
+                  String[] wanted = Build.VERSION.SDK_INT >= 33
+                          ? new String[]{"android.permission.NEARBY_WIFI_DEVICES"}
+                          : new String[]{"android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"};
+                  if (checkSelfPermission(wanted[0]) == PackageManager.PERMISSION_GRANTED) {
+                      startOffline(data);
+                  } else {
+                      pendingFiles = data;
+                      requestPermissions(wanted, 3);
+                  }
+              }
+
+              @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+                  if (request != 3 || pendingFiles == null) return;
+                  Intent data = pendingFiles;
+                  pendingFiles = null;
+                  startOffline(data);
+              }
+
+              private void startHotspot(int count, String code) {
+                  final LocalServer mine = server;
+                  try {
+                      WifiManager wifi = getApplicationContext().getSystemService(WifiManager.class);
+                      wifi.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
+                          @Override public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
+                              if (server != mine) {
+                                  reservation.close();
+                                  return;
+                              }
+                              hotspot = reservation;
+                              if (Build.VERSION.SDK_INT >= 30) {
+                                  SoftApConfiguration config = reservation.getSoftApConfiguration();
+                                  ssid = config.getSsid();
+                                  password = config.getPassphrase();
+                              } else {
+                                  WifiConfiguration config = reservation.getWifiConfiguration();
+                                  ssid = config.SSID;
+                                  password = config.preSharedKey;
+                              }
+                              new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                                  if (server == mine) showSender(count, code);
+                              }, 800);
+                          }
+
+                          @Override public void onFailed(int reason) {
+                              if (server == mine) showSender(count, code);
+                          }
+                      }, new Handler(Looper.getMainLooper()));
+                  } catch (Exception e) {
+                      showSender(count, code);
+                  }
+              }
+
               private void startOffline(Intent data) {
                   List<Uri> chosen = new ArrayList<>();
                   if (data.getClipData() != null) {
@@ -201,7 +285,7 @@ jobs:
                       toast("ما قدرنا نبدأ الإرسال. اقفل التطبيق وافتحه تاني.");
                       return;
                   }
-                  showSender(items.size(), code);
+                  startHotspot(items.size(), code);
               }
 
               private String localAddress() {
@@ -222,28 +306,38 @@ jobs:
               }
 
               private void showSender(int count, String code) {
+                  if (isFinishing() || isDestroyed()) return;
+                  if (senderDialog != null) senderDialog.dismiss();
                   String ip = localAddress();
                   LinearLayout box = column();
                   TextView text = new TextView(this);
                   text.setTextSize(15);
                   box.addView(text);
-                  if (ip == null) {
-                      text.setText("شغّل الهوتسبوت، ثم اضغط «تحديث».");
+                  if (ssid == null && ip == null) {
+                      text.setText("ما قدرنا ننشئ الشبكة تلقائياً. شغّل الموقع (GPS)، أو شغّل الهوتسبوت يدوياً ثم اضغط «تحديث».");
                   } else {
-                      String url = "http://" + ip + ":" + PORT + "/";
-                      text.setText(count + " ملف جاهز\nالمستلم يتصل بالهوتسبوت، ثم يفتح «استقبال» في رسّل.\nالعنوان: "
-                              + ip + "\n\nبدون التطبيق: يمسح الرمز بالكاميرا.");
-                      Bitmap qr = qr(url + "?k=" + code);
+                      Uri.Builder link = new Uri.Builder().scheme("rassel").authority("join").appendQueryParameter("k", code);
+                      if (ip != null) link.appendQueryParameter("i", ip);
+                      if (ssid != null) link.appendQueryParameter("s", ssid).appendQueryParameter("p", password);
+                      text.setText(count + " ملف جاهز\nالمستلم يضغط «استقبال» ويصوّر الرمز."
+                              + (ssid == null ? "\nلازم يتصل بالهوتسبوت بتاعك أولاً." : ""));
+                      Bitmap qr = qr(link.build().toString());
                       if (qr != null) {
                           ImageView image = new ImageView(this);
                           image.setImageBitmap(qr);
+                          image.setAdjustViewBounds(true);
                           box.addView(image);
                       }
+                      TextView manual = new TextView(this);
+                      manual.setText("لو التصوير فشل:\n" + (ssid != null ? "الشبكة: " + ssid + "\nكلمة السر: " + password + "\n" : "")
+                              + "الكود: " + code);
+                      manual.setTextIsSelectable(true);
+                      box.addView(manual);
                   }
                   android.widget.ScrollView scroll = new android.widget.ScrollView(this);
                   scroll.addView(box);
-                  new AlertDialog.Builder(this)
-                          .setTitle("الكود: " + code)
+                  senderDialog = new AlertDialog.Builder(this)
+                          .setTitle("إرسال بدون نت")
                           .setView(scroll)
                           .setCancelable(false)
                           .setPositiveButton("إيقاف الإرسال", (d, w) -> stopOffline())
@@ -289,104 +383,4 @@ jobs:
                       public String name() { return name; }
                       public String type() { return type; }
                       public long size() { return size; }
-                      public InputStream open() throws IOException { return getContentResolver().openInputStream(uri); }
-                  };
-              }
-
-              private void stopOffline() {
-                  if (server != null) server.stop();
-                  server = null;
-              }
-
-              private void toast(String text) {
-                  Toast.makeText(this, text, Toast.LENGTH_LONG).show();
-              }
-
-              /** المرسل هو «البوابة» في شبكة الهوتسبوت، فنعرف عنوانه تلقائياً */
-              private void openSender() {
-                  ConnectivityManager cm = getSystemService(ConnectivityManager.class);
-                  android.net.Network wifi = null;
-                  String gateway = "";
-                  for (android.net.Network network : cm.getAllNetworks()) {
-                      NetworkCapabilities caps = cm.getNetworkCapabilities(network);
-                      LinkProperties link = cm.getLinkProperties(network);
-                      if (caps == null || link == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                              || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
-                      wifi = network;
-                      for (RouteInfo route : link.getRoutes()) {
-                          InetAddress g = route.getGateway();
-                          if (route.isDefaultRoute() && g instanceof Inet4Address) gateway = g.getHostAddress();
-                      }
-                  }
-                  if (wifi == null) {
-                      toast("شغّل الـWi‑Fi واتصل بهوتسبوت المرسل أولاً.");
-                      return;
-                  }
-                  final android.net.Network net = wifi;
-                  LinearLayout box = column();
-                  EditText code = new EditText(this);
-                  code.setHint("الكود (4 أرقام)");
-                  code.setInputType(InputType.TYPE_CLASS_NUMBER);
-                  EditText address = new EditText(this);
-                  address.setHint("عنوان المرسل");
-                  address.setText(gateway);
-                  box.addView(code);
-                  box.addView(address);
-                  new AlertDialog.Builder(this)
-                          .setTitle("استقبال بدون نت")
-                          .setView(box)
-                          .setPositiveButton("استلام", (d, w) -> download(net, address.getText().toString().trim(), code.getText().toString().trim()))
-                          .setNegativeButton("إلغاء", null)
-                          .show();
-              }
-
-              private HttpURLConnection connect(android.net.Network net, String url) throws IOException {
-                  HttpURLConnection c = (HttpURLConnection) net.openConnection(new URL(url));
-                  c.setConnectTimeout(10000);
-                  c.setReadTimeout(30000);
-                  return c;
-              }
-
-              private void download(android.net.Network net, String ip, String code) {
-                  final boolean[] cancelled = {false};
-                  AlertDialog progress = new AlertDialog.Builder(this)
-                          .setTitle("جاري الاستلام")
-                          .setMessage("جاري الاتصال…")
-                          .setCancelable(false)
-                          .setNegativeButton("إلغاء", (d, w) -> cancelled[0] = true)
-                          .show();
-                  new Thread(() -> {
-                      String result;
-                      try {
-                          String base = "http://" + ip + ":" + PORT;
-                          List<String[]> files = new ArrayList<>();
-                          try (BufferedReader in = new BufferedReader(new InputStreamReader(connect(net, base + "/list?k=" + code).getInputStream(), "UTF-8"))) {
-                              if (!"RASSEL".equals(in.readLine())) throw new IllegalStateException("code");
-                              String line;
-                              while ((line = in.readLine()) != null) files.add(line.split("\t", 3));
-                          }
-                          for (int i = 0; i < files.size() && !cancelled[0]; i++) {
-                              String[] f = files.get(i);
-                              save(connect(net, base + "/f/" + i + "?k=" + code), f[2], f[1], Long.parseLong(f[0]),
-                                      (i + 1) + " من " + files.size() + "\n" + f[2], progress, cancelled);
-                          }
-                          result = cancelled[0] ? "تم الإلغاء." : "تم الاستلام ✓\nالملفات في Download/Rassel";
-                      } catch (IllegalStateException e) {
-                          result = "الكود غير صحيح.";
-                      } catch (Exception e) {
-                          result = "فشل الاستلام.\nتأكد إنك متصل بهوتسبوت المرسل، واقفل الـVPN.\n" + e.getClass().getSimpleName() + ": " + e.getMessage();
-                      }
-                      final String message = result;
-                      runOnUiThread(() -> {
-                          if (isFinishing() || isDestroyed()) return;
-                          progress.dismiss();
-                          new AlertDialog.Builder(this).setMessage(message).setPositiveButton("تمام", null).show();
-                      });
-                  }).start();
-              }
-
-              private void save(HttpURLConnection c, String name, String type, long size, String label,
-                                AlertDialog progress, boolean[] cancelled) throws IOException {
-                  ContentValues v = new ContentValues();
-                  v.put(MediaStore.Downloads.DISPLAY_NAME, name.replaceAll("[\\\\/:*?\"<>|]", "_"));
-              
+                      public InputStream open() throws IOException { return getCo
