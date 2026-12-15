@@ -245,7 +245,7 @@ jobs:
                               }
                               hotspot = reservation;
                               if (Build.VERSION.SDK_INT >= 30) {
-                                  SoftApConfiguration config = reservation.getSoftApConfiguration();
+                                  SoftApConfiguration config = reservation.getSoftApConfلاiguration();
                                   ssid = config.getSsid();
                                   password = config.getPassphrase();
                               } else {
