@@ -77,6 +77,67 @@ body.app .tile{min-height:128px;padding:22px 20px;margin-bottom:16px;border-radi
 .tile:not(.send){background:linear-gradient(145deg,#1f2c4f,#17213a)}
 .note{display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;color:var(--muted);margin:6px 0}.note i{width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
 .tabs{display:none}
+
+/* ===== شاشة النقل ===== */
+#xfer{position:fixed;inset:0;z-index:8;display:flex;flex-direction:column;padding:0 16px;background:radial-gradient(circle at 85% 0,#1d2f5c 0,transparent 45%),#111a2e}
+#xfer[hidden]{display:none}
+.xhead{display:flex;align-items:center;justify-content:space-between;padding:12px 0 4px}
+.xhead span{font-size:14px;font-weight:700;color:var(--muted)}
+.xbtn{width:42px;height:42px;border-radius:14px;border:1px solid var(--line);background:#1a2540;color:var(--text);display:grid;place-items:center;cursor:pointer;padding:0}
+.xbtn svg,.orb svg,#mini svg{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.xbtn svg{width:22px;height:22px}
+.xbody{flex:1;overflow-y:auto;overscroll-behavior:contain;padding-bottom:8px}
+.xhero{text-align:center;padding:6px 8px 10px}
+.xhero h2{font-size:23px;margin:6px 0 4px}
+.xsub{margin:0;color:var(--muted);font-size:14px;line-height:1.8;white-space:pre-line}
+.orb{position:relative;width:140px;height:140px;margin:6px auto 4px;display:grid;place-items:center;color:var(--accent)}
+.orb i{position:absolute;inset:0;border-radius:50%;border:2px solid currentColor;opacity:0;animation:ring 2.4s ease-out infinite}
+.orb i:nth-child(2){animation-delay:.8s}.orb i:nth-child(3){animation-delay:1.6s}
+.orb .core{position:relative;width:88px;height:88px;border-radius:50%;display:grid;place-items:center;overflow:hidden;background:linear-gradient(145deg,#1d2f5c,#14213f);box-shadow:0 0 44px color-mix(in srgb,currentColor 28%,transparent),inset 0 0 0 1px #ffffff14}
+.orb svg{display:none;width:44px;height:44px}
+.orb[data-s=send]{color:#ff8a4c}.orb[data-s=receive]{color:var(--accent)}.orb[data-s=done]{color:#4ade80}.orb[data-s=error]{color:#ff7a7a}
+.orb[data-s=send] .a-up,.orb[data-s=receive] .a-down,.orb[data-s=done] .a-ok,.orb[data-s=error] .a-bad,.orb[data-s=wait] .a-spin{display:block}
+.orb[data-s=send] .a-up{animation:upward 1.3s ease-in-out infinite}
+.orb[data-s=receive] .a-down{animation:downward 1.3s ease-in-out infinite}
+.orb .a-spin{animation:spin 1s linear infinite}
+.orb[data-s=done] i,.orb[data-s=error] i{animation:none}
+.orb[data-s=done] .core{animation:pop .5s cubic-bezier(.2,1.4,.4,1)}
+@keyframes ring{0%{transform:scale(.62);opacity:.5}100%{transform:scale(1.12);opacity:0}}
+@keyframes upward{0%{transform:translateY(16px);opacity:0}30%,70%{opacity:1}100%{transform:translateY(-16px);opacity:0}}
+@keyframes downward{0%{transform:translateY(-16px);opacity:0}30%,70%{opacity:1}100%{transform:translateY(16px);opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+#xqr{width:fit-content;margin:8px auto 0;background:#fff;padding:12px;border-radius:18px;box-shadow:0 14px 34px #0006}
+#xqr img,#xqr canvas{display:block}
+.xhint{margin:12px 4px 0;padding:10px 12px;border-radius:12px;background:#3a3020;color:#ffd58b;font-size:13px;line-height:1.7}
+.xcreds{margin-top:12px;background:#121c33;border:1px solid var(--line);border-radius:16px;padding:10px 14px;font-size:13px;color:var(--muted)}
+.xcreds p{margin:0 0 4px;font-size:12px}
+.xcreds div{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-top:1px solid #1f2b48}
+.xcreds b{color:var(--text);direction:ltr;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;text-align:left}
+.xpct{text-align:center;font-size:60px;font-weight:850;direction:ltr;line-height:1.1;font-variant-numeric:tabular-nums}
+#xprog .bar{height:14px}#xprog .bar i{transition:width .5s linear}
+.xstats{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted);margin-bottom:6px}
+.xstats span{min-width:0}
+.xf{display:flex;align-items:center;gap:10px;background:#121c33;border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:8px}
+.xf .xi{flex:1;min-width:0}.xn{font-size:13px;font-weight:600;overflow-wrap:anywhere}.xs{font-size:12px;color:var(--muted);margin-top:3px}
+.xp{height:4px;background:#0b1424;border-radius:4px;margin-top:7px;overflow:hidden}.xp i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s linear}
+.xf.ok .xp i{background:#4ade80}.xf.ok .xs{color:#86efac}
+.xmore{text-align:center;font-size:12px;color:var(--muted);margin:10px 0 0}
+.xactions{padding:8px 0 calc(12px + env(safe-area-inset-bottom))}
+.xrow{display:flex;gap:10px}.xrow .btn{flex:1}
+.btn.danger{color:#ff9c9c}.btn.confirm{background:#5a2330;border-color:#8a3446;color:#fff}
+.btn[hidden]{display:none}
+.linkbtn{display:block;margin:6px auto 0;border:0;background:none;color:var(--muted);font:600 13px system-ui,sans-serif;text-decoration:underline;padding:10px;cursor:pointer}
+/* ===== الشريط المصغّر ===== */
+#mini{position:fixed;top:0;left:0;right:0;z-index:9;display:flex;align-items:center;gap:10px;margin:0;padding:12px 16px 14px;border:0;border-bottom:1px solid #2d3b5c;background:linear-gradient(100deg,#1d2f5c,#17345a);color:var(--text);font:700 14px system-ui,sans-serif;text-align:right;cursor:pointer;overflow:hidden;box-shadow:0 8px 24px #0006}
+#mini[hidden]{display:none}
+#mini svg{width:20px;height:20px;flex:none;color:var(--accent)}
+#mini .mt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#mini .mp{direction:ltr;font-variant-numeric:tabular-nums;color:var(--accent)}
+#mini .mb{position:absolute;right:0;bottom:0;height:3px;width:0;background:linear-gradient(90deg,#ffa23a,#ff4f87,#2fd0f2);transition:width .5s linear}
+body.hasmini main{padding-top:62px}
+#xfer.compact .orb{width:92px;height:92px;margin-top:0}#xfer.compact .orb .core{width:60px;height:60px}#xfer.compact .orb svg{width:30px;height:30px}#xfer.compact .xhero h2{font-size:20px;margin:2px 0}
+#xfer.compact #xqr{margin-top:2px;padding:10px}
+@media(prefers-reduced-motion:reduce){.orb i,.orb svg,.orb .core{animation:none!important}}
 </style>
 </head>
 <body>
@@ -90,8 +151,9 @@ body.app .tile{min-height:128px;padding:22px 20px;margin-bottom:16px;border-radi
     <button id="modeOn" aria-pressed="false">عبر الإنترنت</button>
   </div>
   <div id="offline">
-    <button class="tile send" id="offSend"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg></b><span>رسّل<small>اختار الملفات واعرض الرمز</small></span></button>
+    <button class="tile send" id="offSend"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></svg></b><span>رسّل<small>ملفات أو تطبيقات وألعاب</small></span></button>
     <button class="tile" id="offRecv"><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M12 7v9m-4-4 4 4 4-4"/></svg></b><span>إستقبل<small>صوّر رمز المرسل</small></span></button>
+    <button class="linkbtn" id="offManual" hidden>تعذّر التصوير؟ اكتب الكود</button>
     <p class="note"><i></i>بدون إنترنت، مباشرة بين الهاتفين</p>
   </div>
   <div id="online" hidden>
@@ -146,6 +208,47 @@ body.app .tile{min-height:128px;padding:22px 20px;margin-bottom:16px;border-radi
   <p class="credit">Nilova Studios Sudan</p>
 </footer>
 </main>
+
+<section id="xfer" hidden aria-live="polite">
+  <div class="xhead">
+    <button class="xbtn" id="xmin" aria-label="تصغير"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <span id="xrole"></span>
+    <span style="width:42px"></span>
+  </div>
+  <div class="xbody">
+    <div class="xhero">
+      <div class="orb" id="orb" data-s="wait"><i></i><i></i><i></i>
+        <div class="core">
+          <svg class="a-up" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+          <svg class="a-down" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+          <svg class="a-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>
+          <svg class="a-bad" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 17h.01"/></svg>
+          <svg class="a-spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"/></svg>
+        </div>
+      </div>
+      <h2 id="xtitle"></h2>
+      <p class="xsub" id="xsub"></p>
+    </div>
+    <div id="xwait" hidden>
+      <div id="xqr"></div>
+      <div class="xhint" id="xhint" hidden></div>
+      <div class="xcreds" id="xcreds" hidden></div>
+      <button class="btn alt" id="xrefresh">تحديث</button>
+    </div>
+    <div id="xprog" hidden>
+      <div class="xpct" id="xpct">0%</div>
+      <div class="bar"><i id="xfill"></i></div>
+      <div class="xstats"><span id="xspeed"></span><span id="xcount"></span><span id="xeta"></span></div>
+    </div>
+    <div id="xlist"></div>
+    <p class="xmore" id="xmore" hidden></p>
+  </div>
+  <div class="xactions">
+    <button class="btn" id="xadd" hidden>+ إضافة ملفات</button>
+    <div class="xrow"><button class="btn alt" id="xmini">تصغير</button><button class="btn alt danger" id="xcancel">إلغاء</button></div>
+  </div>
+</section>
+<button id="mini" hidden aria-label="فتح شاشة النقل"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="miico" d="M12 19V5M5 12l7-7 7 7"/></svg><span class="mt" id="mitext"></span><span class="mp" id="mipct"></span><i class="mb" id="mibar"></i></button>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
@@ -345,13 +448,127 @@ const inApp=!!window.Android;
 function home(){$('offline').hidden=false;$('online').hidden=true;document.body.classList.add('app');say('')}
 function open_(recv){$('offline').hidden=true;$('online').hidden=false;document.body.classList.remove('app');tab(recv)}
 $('backBtn').onclick=home;
-if(inApp){$('hint').textContent='خلّوا التطبيق مفتوح في الجهازين أثناء النقل.';const call=name=>()=>Android[name]?Android[name]():say('التطبيق مبني بملف قديم. حدّث apk.yml وثبّت الـAPK الجديد.');$('offSend').onclick=call('offlineSend');$('offRecv').onclick=call('offlineReceive');$('edition').textContent='تطبيق أندرويد • بدون إنترنت'}
+const call=name=>()=>Android[name]?Android[name]():say('التطبيق مبني بملف قديم. حدّث apk.yml وثبّت الـAPK الجديد.');
+if(inApp){$('hint').textContent='النقل بيكمل في الخلفية، تقدر تطلع من التطبيق وتفتح أي تطبيق تاني.';$('offManual').hidden=false;$('offManual').onclick=call('offlineManual');$('offSend').onclick=call('offlineSend');$('offRecv').onclick=call('offlineReceive');$('edition').textContent='تطبيق أندرويد • بدون إنترنت'}
 else{$('offSend').onclick=()=>open_(false);$('offRecv').onclick=()=>open_(true);document.querySelector('#offSend small').textContent='اختار الملفات وشارك الكود';document.querySelector('#offRecv small').textContent='اكتب كود المرسل';document.querySelector('.note').lastChild.textContent='نسخة الموقع: محتاجة إنترنت. للنقل بدون نت استخدم تطبيق أندرويد.';$('edition').textContent='نسخة الموقع'}
 home();
 const hash=location.hash.slice(1);
 if(/^\d{6}$/.test(hash)){$('codeIn').value=hash;history.replaceState(null,'',location.pathname+location.search);open_(true);$('joinBtn').click()}
 // إزالة نسخة الموقع المخزنة من الإصدارات السابقة
 if(!window.Android&&'serviceWorker' in navigator)navigator.serviceWorker.getRegistrations().then(r=>r.forEach(x=>x.unregister())).catch(()=>{});
+</script>
+
+<script>
+(()=>{
+if(!window.Android||!Android.status)return;
+const UP='M12 19V5M5 12l7-7 7 7',DOWN='M12 5v14M19 12l-7 7-7-7',OK='M5 13l4 4L19 7';
+let st=null,curId=-1,minimized=false,confirming=0,qrLink=null,credsKey='',lastPhase='';
+const rows=[];
+const ext=n=>{const e=n.includes('.')?n.split('.').pop():'';return e&&e.length<=4?e.toUpperCase():'FILE'};
+const sz=n=>fmt(Math.round(n));
+const eta=(rem,v)=>{if(v<1024||rem<=0)return '';const s=Math.ceil(rem/v);return 'باقي '+(s>90?Math.ceil(s/60)+' دقيقة':s+' ثانية')};
+function titles(s){
+  const send=s.role==='send';
+  switch(s.phase){
+    case 'starting':return['جاري تجهيز الشبكة…','ثواني ونعرض الرمز'];
+    case 'waiting':return['في انتظار المستلم','خلّي المستلم يضغط «إستقبل» ويصوّر الرمز'];
+    case 'connecting':return['جاري الاتصال بالمرسل…','وافق على طلب الاتصال بالشبكة لو ظهر'];
+    case 'running':return[send?'جاري إرسال الملفات':'جاري استقبال الملفات',s.count?`${s.finished} من ${s.count} ملف`:''];
+    case 'done':return[send?'تم الإرسال ✓':'تم الاستلام ✓',send?'تقدر تضيف ملفات تانية. بيقفل لوحده بعد 3 دقايق.':'الملفات في Download/Rassel'];
+    default:return['تعذّر النقل',s.error||''];
+  }
+}
+function row(){
+  const el=document.createElement('div');el.className='xf';
+  const ico=document.createElement('div');ico.className='ico';
+  const i=document.createElement('div');i.className='xi';
+  const n=document.createElement('div');n.className='xn';
+  const z=document.createElement('div');z.className='xs';
+  const p=document.createElement('div');p.className='xp';const f=document.createElement('i');p.append(f);
+  i.append(n,z,p);el.append(ico,i);
+  return {el,ico,n,z,f,name:null};
+}
+function paintFiles(s){
+  const box=$('xlist');
+  while(rows.length<s.files.length){const r=row();rows.push(r);box.append(r.el)}
+  s.files.forEach((f,i)=>{
+    const r=rows[i];
+    if(r.name!==f.n){r.name=f.n;r.n.textContent=f.n;r.ico.textContent=ext(f.n)}
+    const ok=f.d>=f.s;
+    r.z.textContent=ok?sz(f.s)+' ✓':sz(f.d)+' / '+sz(f.s);
+    r.f.style.width=(f.s>0?Math.floor(f.d/f.s*100):100)+'%';
+    r.el.classList.toggle('ok',ok);
+  });
+  const more=s.count-s.files.length;
+  $('xmore').hidden=more<=0;if(more>0)$('xmore').textContent='و '+more+' ملف تانية…';
+}
+function paintWait(s){
+  $('xqr').hidden=!s.link;
+  if(s.link&&s.link!==qrLink){
+    qrLink=s.link;$('xqr').replaceChildren();
+    if(window.QRCode)new QRCode($('xqr'),{text:s.link,width:190,height:190,correctLevel:QRCode.CorrectLevel.M});
+  }
+  $('xhint').hidden=!s.hint;$('xhint').textContent=s.hint;
+  const key=s.ssid+'|'+s.password+'|'+s.code,c=$('xcreds');
+  c.hidden=!(s.link&&s.code);
+  if(key!==credsKey){
+    credsKey=key;c.replaceChildren();
+    const h=document.createElement('p');h.textContent='لو التصوير فشل، استخدم دي:';c.append(h);
+    for(const [k,v] of [['الشبكة',s.ssid],['كلمة السر',s.password],['الكود',s.code]]){
+      if(!v)continue;const d=document.createElement('div'),a=document.createElement('span'),b=document.createElement('b');
+      a.textContent=k;b.textContent=v;d.append(a,b);c.append(d);
+    }
+  }
+}
+function render(s){
+  const send=s.role==='send',ph=s.phase,running=ph==='running',done=ph==='done';
+  const pct=s.total>0?Math.min(100,Math.floor(s.done/s.total*100)):(done?100:0);
+  const [title,sub]=titles(s);
+  $('xfer').hidden=minimized;$('mini').hidden=!minimized;document.body.classList.toggle('hasmini',minimized);
+  const state=running?(send?'send':'receive'):done?'done':ph==='error'?'error':'wait';
+  if($('orb').dataset.s!==state)$('orb').dataset.s=state;
+  $('xrole').textContent=send?'إرسال':'استقبال';
+  $('xtitle').textContent=title;$('xsub').textContent=sub;$('xsub').hidden=!sub;
+  $('xfer').classList.toggle('compact',ph==='waiting');$('xwait').hidden=ph!=='waiting';if(ph==='waiting')paintWait(s);
+  $('xprog').hidden=!(running||done);
+  if(running||done){
+    $('xpct').textContent=pct+'%';$('xfill').style.width=pct+'%';
+    $('xspeed').textContent=running&&s.speed>0?sz(s.speed)+'/ث':'';
+    $('xcount').textContent=s.count?`${s.finished} من ${s.count} ملف`:'';
+    $('xeta').textContent=running?eta(s.total-s.done,s.speed):sz(s.total);
+  }
+  paintFiles(s);
+  $('xadd').hidden=!(send&&(ph==='waiting'||running||done));
+  $('xmini').hidden=ph==='error';
+  const bc=$('xcancel');bc.classList.toggle('confirm',!!confirming);
+  bc.textContent=confirming?'اضغط تاني للتأكيد':(done||ph==='error'?'إنهاء':'إلغاء');
+  $('miico').setAttribute('d',done?OK:send?UP:DOWN);
+  $('mitext').textContent=running&&s.speed>0?title+' • '+sz(s.speed)+'/ث':title;
+  $('mipct').textContent=(running||done)?pct+'%':'';
+  $('mibar').style.width=((running||done)?pct:0)+'%';
+}
+function reset(){
+  st=null;minimized=false;confirming=0;qrLink=null;credsKey='';lastPhase='';rows.length=0;
+  $('xlist').replaceChildren();$('xqr').replaceChildren();
+  $('xfer').hidden=true;$('mini').hidden=true;document.body.classList.remove('hasmini');
+}
+function tick(){
+  let s;try{s=JSON.parse(Android.status())}catch(e){return}
+  if(!s.role){if(curId!==-1){curId=-1;reset()}return}
+  if(s.id!==curId){reset();curId=s.id}
+  if(s.phase==='error'&&lastPhase!=='error')minimized=false;
+  lastPhase=s.phase;st=s;render(s);
+}
+$('xmin').onclick=$('xmini').onclick=()=>{minimized=true;if(st)render(st)};
+$('mini').onclick=()=>{minimized=false;if(st)render(st)};
+$('xadd').onclick=()=>Android.offlineAdd();
+$('xrefresh').onclick=()=>Android.refresh();
+$('xcancel').onclick=()=>{
+  if(st&&st.phase==='running'&&!confirming){confirming=setTimeout(()=>{confirming=0;if(st)render(st)},3000);render(st);return}
+  clearTimeout(confirming);confirming=0;Android.cancel();setTimeout(tick,150);setTimeout(tick,800);
+};
+setInterval(tick,600);tick();
+})();
 </script>
 </body>
 </html>
